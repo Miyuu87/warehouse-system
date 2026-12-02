@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
+import { reconcileDeletedProducts } from '@/app/lib/colormeDeletion'
 import { saveStockSnapshot } from '@/app/lib/stockSnapshot'
 
 const supabase = createClient(
@@ -186,8 +187,17 @@ export async function GET() {
       console.warn('Duplicate ColorMe SKUs:', duplicateSkuList)
     }
 
+    let deletionReview: { archived: number } | { pending: true }
+    try {
+      deletionReview = { archived: await reconcileDeletedProducts(supabase, accessToken) }
+    } catch (error) {
+      console.error('ColorMe deletion review deferred:', error instanceof Error ? error.message : 'unavailable')
+      deletionReview = { pending: true }
+    }
+
     return NextResponse.json({
       ok: true,
+      deletionReview,
       mode: 'cron_stateful',
       limit: LIMIT, // ←ここに追加
       startOffset,

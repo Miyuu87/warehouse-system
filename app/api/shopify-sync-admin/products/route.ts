@@ -35,6 +35,7 @@ export async function GET(request: NextRequest) {
     const { data, error } = await supabase
       .from('products')
       .select('product_id,sku,product_name,option_name,image_url,colorme_stock')
+      .eq('is_active', true)
       .order('product_id', { ascending: false })
       .range(from, from + pageSize - 1)
 

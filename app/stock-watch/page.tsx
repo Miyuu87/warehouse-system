@@ -87,6 +87,7 @@ export default function StockWatchPage() {
       product_id,
       colorme_stock
     `)
+    .eq('is_active', true)
     .or(`sku.eq.${parentSku},sku.ilike.${parentSku}-%`)
 
   if (productError) {

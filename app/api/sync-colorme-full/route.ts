@@ -36,6 +36,7 @@ export async function GET() {
 
     const syncRunId = crypto.randomUUID()
 
+    let control: { id: string } | undefined
     let offset = 0
     let totalFetchedProducts = 0
     let totalProductRows = 0
@@ -68,7 +69,8 @@ export async function GET() {
         )
       }
 
-      const products = json.products || []
+      if (!Array.isArray(json.products)) throw new Error('Invalid ColorMe product list')
+      const products = json.products
 
       // 0件で終了
       if (products.length === 0) {
@@ -78,6 +80,9 @@ export async function GET() {
       const productRows: any[] = []
 
       for (const product of products) {
+        const id = String(product.id ?? '')
+        if (!/^\d+$/.test(id)) throw new Error('Invalid ColorMe product id')
+        control ??= { id }
         const variants = product.variants || []
 
         // バリエーションあり
@@ -102,6 +107,7 @@ export async function GET() {
               colorme_stock: Number(variant.stocks || 0),
               has_option: true,
               is_active: true,
+              colorme_deleted_at: null,
               full_sync_run_id: syncRunId,
               full_synced_at: startedAt,
               updated_at: startedAt,
@@ -127,6 +133,7 @@ export async function GET() {
             colorme_stock: Number(product.stocks || 0),
             has_option: false,
             is_active: true,
+            colorme_deleted_at: null,
             full_sync_run_id: syncRunId,
             full_synced_at: startedAt,
             updated_at: startedAt,
@@ -155,6 +162,8 @@ export async function GET() {
       offset += LIMIT
     }
 
+    if (!control) throw new Error('Empty ColorMe catalog; skip reconciliation')
+
     // 今回syncされなかったSKUを0にする
     const { error: zeroError } = await supabase
       .from('products')
@@ -175,6 +184,10 @@ export async function GET() {
     // snapshot
     const snapshot = await saveStockSnapshot(supabase)
     snapshotCount = snapshot.count
+    const { error: checkpointError } = await supabase.from('sync_state').upsert({
+      key: 'colorme_pending_deletion_check', value: syncRunId + ':' + control.id, updated_at: new Date().toISOString(),
+    }, { onConflict: 'key' })
+    if (checkpointError) throw new Error(checkpointError.message)
 
     return NextResponse.json({
       ok: true,
