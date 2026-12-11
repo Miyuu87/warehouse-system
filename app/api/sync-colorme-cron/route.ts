@@ -1,12 +1,7 @@
-import { createClient } from '@supabase/supabase-js'
+import { createServerSupabase } from '@/app/lib/serverSupabase'
 import { NextResponse } from 'next/server'
 import { reconcileDeletedProducts } from '@/app/lib/colormeDeletion'
 import { saveStockSnapshot } from '@/app/lib/stockSnapshot'
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-)
 
 const COLORME_API = 'https://api.shop-pro.jp/v1'
 const LIMIT = 50
@@ -28,6 +23,7 @@ function normalizeSku(value: unknown): string {
 
 export async function GET() {
   try {
+    const supabase = createServerSupabase()
     const accessToken = process.env.COLORME_ACCESS_TOKEN
 
     if (!accessToken) {

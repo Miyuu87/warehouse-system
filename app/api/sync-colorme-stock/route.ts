@@ -1,16 +1,12 @@
-import { createClient } from '@supabase/supabase-js'
+import { createServerSupabase } from '@/app/lib/serverSupabase'
 import { NextRequest, NextResponse } from 'next/server'
 import { saveStockSnapshot } from '@/app/lib/stockSnapshot'
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-)
 
 const COLORME_API = 'https://api.shop-pro.jp/v1'
 
 export async function GET(req: NextRequest) {
   try {
+    const supabase = createServerSupabase()
     const accessToken = process.env.COLORME_ACCESS_TOKEN
     const offset = Number(req.nextUrl.searchParams.get('offset') || 0)
     const limit = Number(req.nextUrl.searchParams.get('limit') || 20)

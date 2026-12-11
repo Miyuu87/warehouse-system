@@ -114,6 +114,12 @@ Node 24で`npm ci`後、`npm run test:phase2`。PGliteによる隔離されたPo
 
 型検査：`npx tsc --noEmit --incremental false`。変更箇所のESLintとNext.js本番ビルドも確認する。既存秘密値を取り出さず、ローカルビルドではSupabaseのURL・公開キー・サーバーキーに無効なダミー値を使用する。
 
+### Previewでの管理キー未設定に対応
+
+最初の自動Previewは、既存の`sync-colorme-cron`がモジュール読込時にSupabaseクライアントを作成し、Previewに存在しない管理キーを要求したため失敗した（`supabaseKey is required`）。同じ構造の既存5ルートを、各リクエストの`try`内で既存の`createServerSupabase()`を呼ぶ形に変更する。ビルド時には管理キーを要求せず、実行時に未設定なら既存のエラー応答で停止する。
+
+本番の管理キーをPreviewへ追加しない。Previewと同じ条件の確認には、公開URL・anonキーだけに無効なダミー値を指定し、`SUPABASE_SERVICE_ROLE_KEY`を未設定にしたビルドも使用する。このビルド成功はデータベース接続や全件集計の成功を意味しない。
+
 ## 参照
 
 - [カラーミー公式API](https://developer.shop-pro.jp/docs/colorme-api)
