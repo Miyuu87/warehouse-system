@@ -1,14 +1,9 @@
-import { createClient } from '@supabase/supabase-js'
+import { createServerSupabase } from '@/app/lib/serverSupabase'
 import { NextResponse } from 'next/server'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-)
 
 function normalizeSku(value: unknown) {
   return String(value ?? '').trim().toUpperCase()
@@ -16,6 +11,7 @@ function normalizeSku(value: unknown) {
 
 export async function GET() {
   try {
+    const supabase = createServerSupabase()
     const pageSize = 1000
     let from = 0
     let allRows: any[] = []
