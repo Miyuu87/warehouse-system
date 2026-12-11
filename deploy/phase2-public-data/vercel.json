@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "version": 2,
+  "routes": [
+    {
+      "src": "^/data/(new|ranking|related)\\.json$",
+      "methods": ["GET", "HEAD", "OPTIONS"],
+      "dest": "https://warehouse-system-pi.vercel.app/api/phase2/data/$1.json"
+    },
+    { "handle": "filesystem" }
+  ]
+}
