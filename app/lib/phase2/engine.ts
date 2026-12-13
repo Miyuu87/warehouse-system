@@ -248,7 +248,7 @@ function parseSale(value: unknown, index: number): Sale {
     return {
       id: integer(field(d, "id", c, prefix), c, `${prefix}id`, 1),
       productId: integer(field(d, "product_id", c, prefix), c, `${prefix}product_id`, 1),
-      quantity: integer(field(d, "product_num", c, prefix), c, `${prefix}product_num`, 1),
+      quantity: integer(field(d, "product_num", c, prefix), c, `${prefix}product_num`, 0),
       price: integer(field(d, "price_with_tax", c, prefix), c, `${prefix}price_with_tax`),
     };
   });
@@ -417,6 +417,9 @@ export function generatePhase2(input: Phase2Input): Phase2Output {
     if (sale.made < start || sale.made >= now) { stats.outsideWindowSaleCount += 1; continue; }
     stats.includedSaleCount += 1;
     for (const detail of sale.details) {
+      // Canceled or removed lines may remain with quantity zero inside an active sale.
+      // They contribute no units and must not make a product enter the ranking.
+      if (detail.quantity === 0) continue;
       if (detail.price <= 0) { stats.freeDetailCount += 1; continue; }
       if (!eligibleIds.has(detail.productId)) { stats.unmatchedProductDetailCount += 1; continue; }
       const sum = (quantities.get(detail.productId) ?? 0) + detail.quantity;

@@ -172,6 +172,23 @@ test("all ranking groups are capped; currently unavailable products and zero-sal
   assert.equal(result.stats.unmatchedProductDetailCount, 1);
 });
 
+test("zero-quantity lines contribute no ranking units while the rest of the sale is retained", () => {
+  const result = generate([product(1), product(2)], [sale(1, 1, 1, {
+    details: [
+      { id: 101, product_id: 2, product_num: 0, price_with_tax: 1100 },
+      { id: 102, product_id: 1, product_num: 2, price_with_tax: 1100 },
+    ],
+  }), sale(2, 2, 0, { canceled: true })]);
+  assert.deepEqual(ids(result.ranking.groups.all), ["1"]);
+  assert.equal(result.stats.countedDetailCount, 1);
+  assert.equal(result.stats.canceledSaleCount, 1);
+  for (const product_num of [-1, 0.5, "0", null]) {
+    assert.throws(() => generate([product()], [sale(1, 1, 1, {
+      details: [{ id: 100, product_id: 1, product_num, price_with_tax: 1100 }],
+    })]), Phase2InputError);
+  }
+});
+
 test("duplicate products, sale identities, or detail IDs fail closed instead of silently deduplicating", () => {
   assert.throws(() => generate([product(), product()]), Phase2InputError);
   assert.throws(() => generate([product()], [sale(), sale()]), Phase2InputError);
@@ -235,7 +252,7 @@ test("verified inclusive tax, reduced tax and all three rounding rules preserve 
 test("invalid time, unknown counts and arithmetic overflow cannot produce a payload", () => {
   assert.throws(() => generate([product()], [], { now: "2026-12-12T06:00:00" }), Phase2InputError);
   assert.throws(() => generate([product()], [], { now: new Date("invalid") }), Phase2InputError);
-  assert.throws(() => generate([product()], [sale(1, 1, 0)]), Phase2InputError);
+  assert.throws(() => generate([product()], [sale(1, 1, -1)]), Phase2InputError);
   assert.throws(() => generate([product()], [sale(1, 1, Number.MAX_SAFE_INTEGER), sale(2, 1, 1)]), Phase2InputError);
   const missing = sale(); delete missing.canceled;
   assert.throws(() => generate([product()], [missing]), Phase2InputError);
