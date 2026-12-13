@@ -1,4 +1,6 @@
-# nk-phase2-data の転送設定案
+# nk-phase2-data の転送設定
+
+2026年12月13日に全件検証、preview比較、本番URL比較を経て適用済み。詳細は[本番復旧記録](../../docs/phase2-production-recovery-20261213.md)を参照。
 
 このディレクトリを単独で本番デプロイしない。新しいサーバーで全件validateとpublishが成功してから、`nk-phase2-data`の最新デプロイに含まれる既存ファイルをそのまま取得し、`vercel.json`だけをこの設定案へ差し替えてpreviewで確認する。
 
