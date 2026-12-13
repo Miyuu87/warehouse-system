@@ -83,6 +83,29 @@ test('sales are projected before retention; customization and customer PII are d
   assert.deepEqual((result.details as unknown[])[0], { id: 120, product_id: 1, product_num: 2, price_with_tax: 1100 })
 })
 
+test('nested sales details and segment identity survive recursive upstream field filtering', async () => {
+  function filterFields(value: unknown, allowed: Set<string>): unknown {
+    if (Array.isArray(value)) return value.map(item => filterFields(item, allowed))
+    if (!value || typeof value !== 'object') return value
+    return Object.fromEntries(Object.entries(value).filter(([key]) => allowed.has(key)).map(([key, item]) => [key, filterFields(item, allowed)]))
+  }
+  const mock = mockSource(1, (body, url) => {
+    const allowed = new Set((url.searchParams.get('fields') ?? '').split(','))
+    if (url.pathname === '/v1/sales.json') return {
+      meta: { total: 1, limit: 100, offset: 0 },
+      sales: filterFields([{ id: 12, make_date: 1797030000, canceled: false,
+        details: [{ id: 120, product_id: 1, product_num: 2, price_with_tax: 1200, customizations: [{ value: 'PRIVATE_NAME' }] }],
+        segment: { id: 0, parent_sale_id: 12, splitted: false }, customer: { name: 'PRIVATE_CUSTOMER' },
+      }], allowed),
+    }
+    return body
+  })
+  const result = await collect(mock)
+  assert.deepEqual(result.sales[0].details, [{ id: 120, product_id: 1, product_num: 2, price_with_tax: 1200 }])
+  assert.deepEqual(result.sales[0].segment, { id: 0, parent_sale_id: 12, splitted: false })
+  assert.ok(!JSON.stringify(result).includes('PRIVATE_'))
+})
+
 test('product projections discard cost, internal notes and HTML', () => {
   const result = projectProduct({ id: 1, name: 'Public name', cost: 'PRIVATE_COST', memo: 'PRIVATE_MEMO', expl: 'PRIVATE_HTML', variants: [{ id: 5, stocks: 1, option_price_including_tax: 100, cost: 'PRIVATE' }] })
   assert.ok(!JSON.stringify(result).includes('PRIVATE'))

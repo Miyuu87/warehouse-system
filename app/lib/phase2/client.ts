@@ -15,6 +15,9 @@ export const SALES_FIELDS = ['id', 'make_date', 'canceled', 'details', 'segment'
 const DETAIL_FIELDS = ['id', 'product_id', 'product_num', 'price_with_tax'] as const
 const VARIANT_FIELDS = ['id', 'product_id', 'option1_value', 'option2_value', 'stocks', 'option_price_including_tax'] as const
 const SEGMENT_FIELDS = ['id', 'parent_sale_id', 'splitted'] as const
+// Request nested sales field names as well: the API may filter inside nested objects.
+// Keep the retained projection separate so extra upstream fields are never persisted.
+const SALES_QUERY_FIELDS = [...new Set<string>([...SALES_FIELDS, ...DETAIL_FIELDS, ...SEGMENT_FIELDS])]
 const API_ORIGIN = 'https://api.shop-pro.jp'
 
 function row(value: unknown, code: string): Row {
@@ -161,7 +164,7 @@ export function createColorMeReader(options: ReaderOptions = {}) {
         display_state: 'showing', sort: '-make_date', make_date_max: colormeJstDate(at), fields: PRODUCT_FIELDS.join(','),
       })
       const sales = await allPages('sales', salesToken, {
-        after: colormeJstDate(windowStart), before: colormeJstDate(at), fields: SALES_FIELDS.join(','),
+        after: colormeJstDate(windowStart), before: colormeJstDate(at), fields: SALES_QUERY_FIELDS.join(','),
       })
       return {
         products: products.items, sales: sales.items, shop,
