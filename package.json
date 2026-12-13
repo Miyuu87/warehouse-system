@@ -6,15 +6,17 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:phase2": "node --experimental-strip-types --test tests/phase2-client.test.ts tests/phase2-engine.test.ts tests/phase2-cache.test.ts tests/phase2-database.test.mjs"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.45.4",
     "next": "16.1.6",
     "react": "19.2.3",
-    "react-dom": "19.2.3",
-    "@supabase/supabase-js": "^2.45.4"
+    "react-dom": "19.2.3"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
