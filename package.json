@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test:group-audit": "node --experimental-strip-types --test tests/group-audit.test.ts",
     "test:phase2": "node --experimental-strip-types --test tests/phase2-client.test.ts tests/phase2-engine.test.ts tests/phase2-cache.test.ts tests/phase2-database.test.mjs"
   },
   "dependencies": {
