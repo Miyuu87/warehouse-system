@@ -29,3 +29,37 @@ test('403 never retries PUT',async()=>{
 test('failed baseline persistence prevents PUT',async()=>{
  const {client,calls}=mock();await assert.rejects(client.update(100,async()=>{throw Error('db failed')}));assert.deepEqual(calls,['GET','GET'])
 })
+
+const desired=[1716588,3152821,3238718,3238948]
+function delayedMock(observed){
+  let writes=0,reads=0,afterReads=0;const calls=[]
+  const fetchImpl=async(input,init)=>{
+    const u=new URL(String(input));calls.push(init.method)
+    if(u.pathname==='/v1/shop.json')return Response.json({shop:{id:'PA01330949'}})
+    if(init.method==='PUT'){writes++;assert.deepEqual(JSON.parse(String(init.body)),{product:{group_ids:desired}});return Response.json({})}
+    reads++
+    return Response.json({product:writes?{...p,...observed[Math.min(afterReads++,observed.length-1)]}:p})
+  }
+  return {calls,client:createGroupWriter('test',{fetchImpl,now:()=>100,wait:async()=>{}}),writes:()=>writes,reads:()=>reads}
+}
+test('temporarily stale membership is re-read without a second PUT',async()=>{
+  const m=delayedMock([{group_ids:p.group_ids},{group_ids:desired}])
+  const r=await m.client.update(100,async()=>{})
+  assert.equal(r.changed,true);assert.equal(r.verificationAttempts,2);assert.deepEqual(r.observed,desired);assert.equal(m.writes(),1)
+})
+test('persistent mismatch is never accepted and reports actual missing groups',async()=>{
+  const m=delayedMock([{group_ids:[1716588,3238718,3238948]}])
+  await assert.rejects(m.client.update(100,async()=>{}),e=>e.code==='membership_verification_failed'&&e.verification.verificationAttempts===3&&e.verification.missing.includes(3152821))
+  assert.equal(m.writes(),1);assert.equal(m.reads(),4)
+})
+test('product field changes pause immediately, even when membership matches',async()=>{
+  const m=delayedMock([{group_ids:desired,stocks:2}])
+  await assert.rejects(m.client.update(100,async()=>{}),e=>e.code==='product_fields_changed'&&e.verification.verificationAttempts===1)
+  assert.equal(m.writes(),1)
+})
+test('inspection is GET-only and does not change membership',async()=>{
+  const m=delayedMock([{group_ids:desired}])
+  const r=await m.client.inspect(100)
+  assert.deepEqual(r.groups,[1716588,3152821,3238717]);assert.deepEqual(r.desired,desired);assert.equal(m.writes(),0)
+  assert.deepEqual(m.calls,['GET','GET'])
+})
