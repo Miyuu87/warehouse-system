@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createServerSupabase } from '@/app/lib/serverSupabase'
 import { authorizePhase2Update } from '@/app/lib/phase2/cache'
-import { createGroupWriter } from '@/app/lib/phase2/group-writer'
+import { createGroupWriter, GroupVerificationError } from '@/app/lib/phase2/group-writer'
 import { GroupAuditError } from '@/app/lib/phase2/group-audit'
 
 export const runtime='nodejs'
@@ -14,8 +14,28 @@ export async function POST(request:Request){
   if(authorizePhase2Update(request.headers.get('authorization'),process.env.PHASE2_UPDATE_SECRET)!=='authorized')return json({ok:false,error:'unauthorized'},401)
   const raw=await request.text()
   if(raw.length>128)return json({ok:false,error:'invalid_request'},400)
-  let mode:unknown
-  try{const p=JSON.parse(raw);if(Object.keys(p).length!==1)throw Error();mode=p.mode}catch{return json({ok:false,error:'invalid_request'},400)}
+  let mode:unknown,limit=40
+  try{
+    const p=JSON.parse(raw)
+    if(!p||typeof p!=='object'||Array.isArray(p)||Object.keys(p).some(k=>k!=='mode'&&k!=='limit'))throw Error()
+    mode=p.mode
+    if(p.limit!==undefined){if(mode!=='apply'||!Number.isInteger(p.limit)||p.limit<1||p.limit>40)throw Error();limit=p.limit}
+  }catch{return json({ok:false,error:'invalid_request'},400)}
+  const token=process.env.COLORME_GROUP_WRITE_TOKEN??process.env.COLORME_ACCESS_TOKEN??''
+  if(mode==='inspect'){
+    // Read-only diagnosis of the one uncertain product while the writer is paused.
+    try{
+      const db=createServerSupabase()
+      const state=await db.from('phase2_group_worker_state').select('mode').eq('id','main').single()
+      if(state.error||state.data?.mode!=='paused')return json({ok:false,error:'worker_not_paused'},409)
+      const failed=await db.from('phase2_group_worker_queue').select('product_id,result').eq('status','failed').limit(2)
+      if(failed.error||failed.data?.length!==1)return json({ok:false,error:'single_failed_item_required'},409)
+      const item=failed.data[0],client=createGroupWriter(token),id=Number(item.product_id)
+      const first=await client.inspect(id),second=await client.inspect(id)
+      if(JSON.stringify(first)!==JSON.stringify(second))return json({ok:false,error:'unstable_membership'},409)
+      return json({ok:true,id,recorded:item.result,actual:second})
+    }catch(e){return json({ok:false,error:e instanceof GroupAuditError?e.code:'inspect_failed'},503)}
+  }
   if(mode!=='trial'&&mode!=='apply')return json({ok:false,error:'invalid_mode'},400)
   const start=Date.now(),lock=randomUUID()
   let db:ReturnType<typeof createServerSupabase>|undefined,claimed=false,activeId:number|null=null,processed=0,changed=0
@@ -29,14 +49,33 @@ export async function POST(request:Request){
       const trials=await db.from('phase2_group_worker_queue').select('status').eq('trial',true)
       if(trials.error||trials.data?.length!==6||trials.data.some(x=>x.status!=='verified'))throw new GroupAuditError('trial_required')
     }
-    const client=createGroupWriter(process.env.COLORME_GROUP_WRITE_TOKEN??process.env.COLORME_ACCESS_TOKEN??'')
-    let query=db.from('phase2_group_worker_queue').select('product_id,expected').eq('status','pending')
-    if(mode==='trial')query=query.eq('trial',true)
-    const {data:rows,error:loadError}=await query.order('product_id').limit(mode==='trial'?6:40)
-    if(loadError||!rows)throw new GroupAuditError('queue_unavailable')
+    const client=createGroupWriter(token)
+    const failed=await db.from('phase2_group_worker_queue').select('product_id',{count:'exact',head:true}).eq('status','failed')
+    if(failed.error||failed.count!==0)throw new GroupAuditError('unresolved_failed_item')
+    // Queue ordering comes from a fresh audit: eligible public, other public,
+    // then hidden/unlisted. Newest IDs first within each tier.
+    const pending=()=>db!.from('phase2_group_worker_queue').select('product_id,expected').eq('status','pending')
+    let rows:Array<{product_id:number;expected:unknown}>=[]
+    if(mode==='trial'){
+      const fetched=await pending().eq('trial',true).order('product_id').limit(6)
+      if(fetched.error||!fetched.data)throw new GroupAuditError('queue_unavailable')
+      rows=fetched.data
+    }else{
+      for(const stage of ['eligible','other_public','nonpublic']){
+        const left=limit-rows.length
+        if(left<=0)break
+        let q=pending()
+        if(stage==='eligible')q=q.eq('expected->>reason','eligible')
+        else if(stage==='other_public')q=q.not('expected->>reason','in','(eligible,not_public,unlisted)')
+        else q=q.in('expected->>reason',['not_public','unlisted'])
+        const fetched=await q.order('product_id',{ascending:false}).limit(left)
+        if(fetched.error||!fetched.data)throw new GroupAuditError('queue_unavailable')
+        rows.push(...fetched.data)
+      }
+    }
     for(const item of rows){
       // A complete GET/PUT/GET sequence has a reserved time budget.
-      if(Date.now()-start>220000)break
+      if(Date.now()-start>195000)break
       const check=await db.from('phase2_group_worker_state').select('mode,lock_token').eq('id','main').single()
       if(check.error||check.data?.lock_token!==lock||check.data?.mode!==mode)throw new GroupAuditError('worker_stopped')
       activeId=Number(item.product_id)
@@ -67,7 +106,7 @@ export async function POST(request:Request){
     if(claimed&&db){
       try{
         if(activeId!==null){
-          const saved=await db.from('phase2_group_worker_queue').update({status:'failed',updated_at:new Date().toISOString()}).eq('product_id',activeId).eq('status','pending')
+          const saved=await db.from('phase2_group_worker_queue').update({status:'failed',...(e instanceof GroupVerificationError?{result:e.verification}:{}),updated_at:new Date().toISOString()}).eq('product_id',activeId).eq('status','pending')
           if(saved.error)throw Error()
         }
         await db.from('phase2_group_worker_state').update({mode:'paused',last_error:code,updated_at:new Date().toISOString()}).eq('id','main').eq('lock_token',lock)
